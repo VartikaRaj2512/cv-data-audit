@@ -1,4 +1,4 @@
-# cv-data-audit
+# 🔍 CV Data Audit
 
 [![CI](https://github.com/VartikaRaj2512/cv-data-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/VartikaRaj2512/cv-data-audit/actions/workflows/ci.yml)
 [![PyPI version](https://img.shields.io/pypi/v/cv-data-audit.svg)](https://pypi.org/project/cv-data-audit/)
@@ -6,99 +6,431 @@
 [![OpenCV](https://img.shields.io/badge/OpenCV-4.8%2B-green.svg)](https://opencv.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**Zero-config pre-flight scanner for Computer Vision dataset leakage and "Clever Hans" shortcut learning.**
-
-Models frequently hit 99% validation accuracy during training only to fail in production because of subtle dataset flaws—such as burst-mode photos split across `train`/`val`, hospital watermarks hidden in image borders, or class-specific camera EXIF signatures. `cv-data-audit` catches these silent bugs on your CPU in seconds **before** you burn GPU hours training.
-
-![Pre-Flight Audit Results](demo.png)
+**A zero-configuration pre-training audit tool for detecting data leakage, duplicate images, metadata shortcuts, and hidden biases in Computer Vision datasets.**
 
 ---
 
-## Features & What It Catches
+## 📌 What is CV Data Audit?
 
-| Audit Check | How It Works | Real-World Failure Prevented |
-| :--- | :--- | :--- |
-| **1. Cross-Split Near-Duplicates** | Computes 64-bit difference hashes (**dHash**) and runs vectorized NumPy XOR + popcount matching across splits (`train` vs. `val`/`test`) within a configurable Hamming distance, scaling to 100k+ images in seconds. | Burst-mode frames, slightly cropped photos, or re-compressed JPEGs leaking between training and validation sets. |
-| **2. Outer 5% Border Shortcut Probe** | Masks out the center 90% of every image, extracts 16-bin RGB histograms from only the outer 5% border pixels, and runs cross-validated Logistic Regression. | **"Clever Hans" learning**—where models cheat by memorizing background frames, scanner borders, or corner watermarks instead of the object. |
-| **3. EXIF & Dimension Fingerprints** | Audits image `(Width, Height)` tuples and EXIF camera model tags (`0x0110`) per class to detect disjoint distributions. | Models memorizing image resolution or camera sensor noise because positive and negative classes were collected from different sources. |
+Training a Computer Vision model is not just about choosing the right algorithm, building a neural network, or increasing the number of training epochs. The quality and reliability of the dataset play an equally important role in determining how well a model performs.
+
+Sometimes, a model achieves exceptionally high validation accuracy, even reaching 99%, but performs poorly when it encounters completely new images in real-world applications.
+
+Why does this happen?
+
+The problem may not be the model itself. It may be hidden inside the dataset.
+
+For example:
+
+- **Duplicate images across dataset splits:** Multiple photographs of the same object, captured in burst mode, may accidentally appear in both the training and validation folders.
+- **Hidden watermarks and borders:** A model may learn to identify a hospital watermark, scanner border, or image background instead of learning the actual object.
+- **Camera and resolution differences:** Images belonging to different classes may have been collected using different cameras or resolutions. The model might learn these differences instead of meaningful visual features.
+- **Shortcut learning (Clever Hans effect):** A model may achieve high accuracy by relying on irrelevant patterns or accidental clues rather than understanding the actual visual information.
+
+These problems are particularly dangerous because they can remain unnoticed during ordinary model training and evaluation.
+
+### 💡 How does CV Data Audit solve this problem?
+
+**CV Data Audit automatically examines your Computer Vision dataset before model training and identifies suspicious patterns that could lead to misleading evaluation results.**
+
+It performs three important types of checks:
+
+1. **Duplicate Image Detection:** Identifies identical or visually similar images appearing across training, validation, and test datasets.
+2. **Shortcut Learning Detection:** Checks whether image borders contain enough class-related information to predict labels without examining the actual image content.
+3. **Metadata Leakage Detection:** Examines image dimensions and EXIF camera information to identify metadata patterns that may reveal the class labels.
+
+The tool works locally on your CPU and does not require GPU resources or a model-training pipeline.
+
+Instead of discovering dataset problems after spending hours training a model, you can run a quick audit beforehand and investigate potential issues early.
+
+<details>
+<summary>🎯 In simple words</summary>
+
+Think of CV Data Audit as a quality-checking system for Computer Vision datasets.
+
+Before a student takes an examination, the question paper should be checked for errors. Similarly, before training a Computer Vision model, its dataset should be checked for hidden problems.
+
+CV Data Audit performs this pre-training inspection and helps ensure that your model learns from meaningful image features rather than accidental shortcuts.
+
+</details>
 
 ---
 
-## Quickstart
+## 🖥️ Project Preview
 
-### Installation
+![CV Data Audit Pre-Flight Audit Results](demo.png)
+
+*Example of the visual audit results generated by CV Data Audit.*
+
+---
+
+## ✨ Key Features
+
+CV Data Audit performs three major categories of dataset inspection.
+
+### 1. 🔄 Cross-Split Near-Duplicate Detection
+
+**Problem:** Sometimes, highly similar images accidentally get distributed across different dataset splits.
+
+For example, imagine taking 10 photographs of the same object in burst mode. If some photographs are placed in the training folder and others in the validation folder, the model may already have seen almost identical images during training.
+
+As a result, validation accuracy may appear artificially high because the validation set does not contain sufficiently independent examples.
+
+**How CV Data Audit detects it:**
+
+- Computes 64-bit Difference Hashes (dHash) for images.
+- Uses vectorized NumPy XOR operations and population-count calculations to compare image hashes.
+- Measures similarity using Hamming distance.
+- Checks for near-duplicates across dataset splits, particularly `train` versus `val` and `test`.
+- Supports configurable similarity sensitivity through the `--hash-threshold` option.
+- Designed to scale to datasets containing 100,000+ images, with detection performed in seconds under suitable hardware and dataset conditions.
+
+**What it helps identify:**
+
+- Burst-mode photographs.
+- Slightly cropped versions of the same image.
+- Re-compressed JPEG images.
+- Visually similar images accidentally distributed across training and validation datasets.
+
+### 2. 🧠 Border-Based Shortcut Learning Detection
+
+**Problem:** A Computer Vision model may learn from irrelevant image regions instead of understanding the actual object.
+
+For example, imagine a medical image dataset where all positive samples contain a particular hospital watermark while negative samples do not.
+
+A model might learn to recognize the watermark rather than the medical condition.
+
+This is an example of shortcut learning, commonly associated with the **Clever Hans effect**.
+
+**How CV Data Audit detects it:**
+
+- Masks the central 90% of each image.
+- Examines only the outer 5% border region.
+- Extracts 16-bin RGB histograms from the border pixels.
+- Uses these extracted features to train a Logistic Regression classifier.
+- Evaluates its predictive performance using cross-validation.
+
+The objective is to determine whether the border region alone contains enough information to predict image classes.
+
+**What it helps identify:**
+
+- Hospital and institutional watermarks.
+- Scanner borders and image frames.
+- Class-specific background patterns.
+- Repeated corner labels and other visual artifacts.
+- Unintended class-related information outside the main image content.
+
+A strong classification result from border-only information is a warning that the dataset may contain shortcut-learning patterns.
+
+### 3. 📷 EXIF and Image Dimension Fingerprinting
+
+**Problem:** Images from different classes may have been collected using different cameras, scanners, or imaging systems.
+
+For example:
+
+- Class A images may have been captured using one camera.
+- Class B images may have been captured using another camera.
+- One class may contain predominantly high-resolution images while another contains low-resolution images.
+
+A model may learn these differences instead of learning the actual features needed for classification.
+
+**How CV Data Audit detects it:**
+
+- Extracts image width and height information.
+- Examines image `(Width, Height)` combinations across classes.
+- Reads EXIF camera model information using the camera model tag `0x0110`.
+- Compares metadata distributions across different classes.
+- Identifies suspicious or disjoint metadata patterns.
+
+**What it helps identify:**
+
+- Class-specific camera models.
+- Different image collection sources.
+- Resolution-based class differences.
+- Potential camera or acquisition-related shortcuts.
+
+---
+
+## 📊 Audit Checks at a Glance
+
+| Audit Check | Technique Used | Potential Problem Identified |
+|---|---|---|
+| Near-Duplicate Detection | 64-bit dHash, NumPy XOR, Hamming distance | Train-validation data leakage |
+| Border Shortcut Probe | RGB histograms, Logistic Regression, cross-validation | Watermarks, borders, background shortcuts |
+| Metadata Fingerprinting | Image dimensions and EXIF camera tags | Camera and resolution-based class leakage |
+
+---
+
+## 🚀 Installation
+
+### Requirements
+
+- Python 3.9 or higher.
+- OpenCV 4.8 or higher.
+- NumPy and the other package dependencies specified by the project.
+
+### Option 1: Install Using pip
+
+The simplest way to install CV Data Audit is through PyPI:
+
 ```bash
 pip install cv-data-audit
 ```
 
-Or install from source:
+### Option 2: Install From Source
+
+You can also clone the GitHub repository and install the package locally.
+
 ```bash
 git clone https://github.com/VartikaRaj2512/cv-data-audit.git
+
 cd cv-data-audit
+
 pip install -e .
 ```
 
-### Run an Audit
-Point `cv-data-audit` at any standard ImageFolder dataset directory:
+---
+
+## ⚡ Quick Start: Run Your First Audit
+
+Once installation is complete, you can audit a Computer Vision dataset using a single command.
+
 ```bash
 cv-data-audit ./my_dataset
 ```
 
-### CLI Options
-```bash
-# Adjust near-duplicate sensitivity (default: 4; lower = stricter, higher = catches heavier crops/edits)
-cv-data-audit ./my_dataset --hash-threshold 6
+Replace `./my_dataset` with the path to your dataset directory.
 
-# Automatically quarantine leaked validation/test duplicates into _quarantine/
-cv-data-audit ./my_dataset --dedupe
+The tool automatically examines the supported dataset structure and performs the available audit checks.
 
-# Export a self-contained dark-mode HTML visual report with side-by-side thumbnails and border mask preview
-cv-data-audit ./my_dataset --report audit.html
-```
+You do not need to train a model or configure a GPU.
 
 ---
 
-## Python API (PyTorch & Hugging Face)
+## 🛠️ Command-Line Options
 
-Audit in-memory PyTorch `Dataset` / `torchvision.datasets.ImageFolder` objects or Hugging Face `datasets.Dataset` splits directly in Python (supporting `(image, label)` tuples or `{"image": ..., "label": ...}` dicts with PIL Images, NumPy arrays, or CHW/HWC tensors):
+CV Data Audit provides additional command-line options to customize the audit process.
+
+### 1. Adjust Near-Duplicate Sensitivity
+
+```bash
+cv-data-audit ./my_dataset --hash-threshold 6
+```
+
+The `--hash-threshold` option controls how much difference is permitted between image hashes when identifying near-duplicates.
+
+- Default threshold: `4`
+- Lower threshold: Stricter similarity matching.
+- Higher threshold: More tolerant matching, potentially identifying images with heavier crops or edits.
+
+### 2. Automatically Quarantine Duplicate Images
+
+```bash
+cv-data-audit ./my_dataset --dedupe
+```
+
+This option automatically quarantines detected leaked validation/test duplicates into a `_quarantine/` directory.
+
+It helps separate suspicious duplicate images from the original dataset so they can be reviewed before model training.
+
+### 3. Generate an HTML Audit Report
+
+```bash
+cv-data-audit ./my_dataset --report audit.html
+```
+
+This generates a self-contained HTML visual report containing:
+
+- Audit findings.
+- Side-by-side image thumbnails.
+- Visual comparison of suspicious image pairs.
+- Border mask previews.
+- Border shortcut analysis results.
+
+The report uses a dark-mode interface and can be opened in a web browser for convenient inspection.
+
+---
+
+## 🐍 Python API Integration
+
+CV Data Audit is not limited to command-line usage.
+
+It also provides a Python API that allows you to audit datasets directly from your machine-learning workflow.
+
+### Supported Integrations
+
+- **PyTorch:** Supports in-memory PyTorch `Dataset` objects.
+- **Torchvision:** Supports `torchvision.datasets.ImageFolder`.
+- **Hugging Face:** Supports in-memory `datasets.Dataset` splits.
+
+The API supports different image representations, including:
+
+- PIL Images.
+- NumPy arrays.
+- CHW and HWC image tensors.
+
+It also supports common dataset sample formats:
+
+- `(image, label)` tuples.
+- `{"image": ..., "label": ...}` dictionaries.
+
+### Example Usage
 
 ```python
 from cv_data_audit import audit_datasets
 
-report = audit_datasets(train_ds, val_ds, hash_threshold=4, border_pct=0.05, report_path="audit.html")
+# Audit training and validation datasets
+report = audit_datasets(
+    train_ds,
+    val_ds,
+    hash_threshold=4,
+    border_pct=0.05,
+    report_path="audit.html"
+)
+
+# Display the number of cross-split duplicates
 print(report["cross_split_duplicates"]["count"])
+
+# Display border shortcut analysis
 print(report["border_shortcut"])
+
+# Display metadata leakage findings
 print(report["metadata_leaks"])
 ```
 
+### Understanding the Output
+
+The `audit_datasets()` function returns a report containing the results of different dataset checks.
+
+| Output Key | Information Provided |
+|---|---|
+| `cross_split_duplicates` | Information about near-duplicate images across dataset splits |
+| `border_shortcut` | Results of the border-only classification experiment |
+| `metadata_leaks` | Findings related to image dimensions and EXIF metadata |
+
+You can use these results to investigate suspicious patterns and improve dataset quality before training your model.
+
 ---
 
-## Expected Dataset Structure
+## 📁 Expected Dataset Structure
 
-Works out-of-the-box with standard `split/class/image` directory layouts (`.jpg`, `.jpeg`, `.png`, `.bmp`, `.webp`, `.tiff`):
+CV Data Audit works out of the box with standard ImageFolder-style directory structures.
+
+A typical dataset should follow this format:
 
 ```text
 my_dataset/
+│
 ├── train/
 │   ├── class_a/
 │   │   ├── img_001.jpg
-│   │   └── img_002.jpg
+│   │   ├── img_002.jpg
+│   │   └── img_003.jpg
+│   │
 │   └── class_b/
-│       └── img_003.jpg
-└── val/
+│       ├── img_004.jpg
+│       └── img_005.jpg
+│
+├── val/
+│   ├── class_a/
+│   │   └── img_006.jpg
+│   │
+│   └── class_b/
+│       └── img_007.jpg
+│
+└── test/
     ├── class_a/
     └── class_b/
 ```
 
+### Supported Image Formats
+
+The directory-based scanner supports the following image formats:
+
+| Format | Extension |
+|---|---|
+| JPEG | `.jpg`, `.jpeg` |
+| PNG | `.png` |
+| Bitmap | `.bmp` |
+| WebP | `.webp` |
+| TIFF | `.tiff` |
+
+Organizing images into separate folders for each class makes it easier to inspect and audit classification datasets.
+
 ---
 
-## Roadmap
+## 🎯 Why Use CV Data Audit?
 
-- [x] `--dedupe` flag to automatically quarantine leaked validation duplicates
-- [x] PyTorch `Dataset` & Hugging Face `datasets` in-memory audit wrappers
-- [x] Exportable HTML visual diff report highlighting border shortcut heatmaps
-- [x] Sub-second vectorized NumPy duplicate detection on 100k+ image datasets
+| Without Dataset Auditing | With CV Data Audit |
+|---|---|
+| Hidden duplicate images may remain unnoticed. | Identifies suspicious near-duplicates across splits. |
+| Validation accuracy may be misleading. | Helps detect potential data leakage. |
+| Models may learn irrelevant image borders. | Tests whether border information predicts class labels. |
+| Camera and resolution differences may introduce shortcuts. | Examines EXIF and image dimension distributions. |
+| Dataset problems may be discovered after training. | Enables pre-training dataset inspection. |
+| Manual inspection can be time-consuming. | Automates multiple dataset checks through one tool. |
 
-## Contributing
+### 💡 Important Note
 
-Contributions, bug reports, and feature requests are welcome! Feel free to open an issue or submit a pull request.
+CV Data Audit is a dataset inspection and diagnostic tool, not a guarantee that a dataset is completely free from bias or leakage.
+
+Its findings should be treated as warnings that require investigation. Near-duplicate similarity, border predictability, and metadata differences do not automatically prove that a model will fail.
+
+Similarly, the absence of detected issues does not guarantee that every possible dataset problem has been identified.
+
+The purpose is to make hidden dataset risks easier to discover before model development.
+
+---
+
+## 🗺️ Project Roadmap
+
+The following features have been implemented:
+
+- [x] `--dedupe` flag to automatically quarantine detected leaked validation/test duplicates.
+- [x] PyTorch `Dataset` and Hugging Face `datasets` in-memory audit wrappers.
+- [x] Exportable HTML visual diff report with border shortcut previews.
+- [x] Vectorized NumPy duplicate detection designed for 100k+ image datasets.
+
+Future improvements can focus on expanding dataset diagnostics, improving reporting, and supporting additional Computer Vision workflows.
+
+---
+
+## 🤝 Contributing
+
+Contributions, suggestions, bug reports, and feature requests are welcome!
+
+If you find a bug or have an idea that could improve CV Data Audit, feel free to contribute.
+
+1. Fork this repository.
+2. Create a new feature branch.
+3. Make your changes.
+4. Test your implementation.
+5. Submit a pull request.
+
+For major changes, consider opening an issue first to discuss the proposed improvement.
+
+---
+
+## 📄 License
+
+This project is licensed under the **MIT License**.
+
+You are free to use, modify, and distribute this project according to the terms of the license.
+
+See the [LICENSE](LICENSE) file for more information.
+
+---
+
+## 👩‍💻 Author
+
+**Vartika Raj**
+
+GitHub: [@VartikaRaj2512](https://github.com/VartikaRaj2512)
+
+Project Repository: [cv-data-audit](https://github.com/VartikaRaj2512/cv-data-audit)
+
+---
+
+⭐ **If you find CV Data Audit useful, consider giving the repository a star on GitHub!**
+
+*Build reliable Computer Vision models by auditing your data before you train.* 🔍
