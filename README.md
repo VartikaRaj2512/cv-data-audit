@@ -41,6 +41,9 @@ cv-data-audit ./my_dataset
 ```bash
 # Adjust near-duplicate sensitivity (default: 4; lower = stricter, higher = catches heavier crops/edits)
 cv-data-audit ./my_dataset --hash-threshold 6
+
+# Automatically quarantine leaked validation/test duplicates into _quarantine/
+cv-data-audit ./my_dataset --dedupe
 ```
 
 ---
@@ -66,7 +69,7 @@ my_dataset/
 
 ## Roadmap
 
-- [ ] `--dedupe` flag to automatically quarantine leaked validation duplicates
+- [x] `--dedupe` flag to automatically quarantine leaked validation duplicates
 - [ ] PyTorch `Dataset` & Hugging Face `datasets` in-memory audit wrappers
 - [ ] Exportable HTML visual diff report highlighting border shortcut heatmaps
 - [ ] FAISS indexing for sub-second duplicate detection on 100k+ image datasets
@@ -74,4 +77,5 @@ my_dataset/
 ## Contributing
 
 Contributions, bug reports, and feature requests are welcome! Feel free to open an issue or submit a pull request.
+
 
