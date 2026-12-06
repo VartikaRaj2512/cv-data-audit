@@ -26,7 +26,7 @@ Models frequently hit 99% validation accuracy during training only to fail in pr
 
 ### Installation
 ```bash
-git clone https://github.com
+git clone https://github.com/VartikaRaj2512/cv-data-audit.git
 cd cv-data-audit
 pip install -e .
 ```
