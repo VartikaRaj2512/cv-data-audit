@@ -1,0 +1,76 @@
+﻿# cv-data-audit
+
+[![Python 3.9+](https://shields.io)](https://python.org)
+[![OpenCV](https://shields.io)](https://opencv.org)
+[![License: MIT](https://shields.io)](https://opensource.org)
+
+**Zero-config pre-flight scanner for Computer Vision dataset leakage and "Clever Hans" shortcut learning.**
+
+Models frequently hit 99% validation accuracy during training only to fail in production because of subtle dataset flaws—such as burst-mode photos split across `train`/`val`, hospital watermarks hidden in image borders, or class-specific camera EXIF signatures. `cv-data-audit` catches these silent bugs on your CPU in seconds **before** you burn GPU hours training.
+
+![Pre-Flight Audit Results](demo.png)
+
+---
+
+## Features & What It Catches
+
+| Audit Check | How It Works | Real-World Failure Prevented |
+| :--- | :--- | :--- |
+| **1. Cross-Split Near-Duplicates** | Computes 64-bit difference hashes (**dHash**) across all images and flags pairs across different splits (`train` vs. `val`/`test`) within a configurable Hamming distance. | Burst-mode frames, slightly cropped photos, or re-compressed JPEGs leaking between training and validation sets. |
+| **2. Outer 5% Border Shortcut Probe** | Masks out the center 90% of every image, extracts 16-bin RGB histograms from only the outer 5% border pixels, and runs cross-validated Logistic Regression. | **"Clever Hans" learning**—where models cheat by memorizing background frames, scanner borders, or corner watermarks instead of the object. |
+| **3. EXIF & Dimension Fingerprints** | Audits image `(Width, Height)` tuples and EXIF camera model tags (`0x0110`) per class to detect disjoint distributions. | Models memorizing image resolution or camera sensor noise because positive and negative classes were collected from different sources. |
+
+---
+
+## Quickstart
+
+### Installation
+```bash
+git clone https://github.com
+cd cv-data-audit
+pip install -e .
+```
+
+### Run an Audit
+Point `cv-data-audit` at any standard ImageFolder dataset directory:
+```bash
+cv-data-audit ./my_dataset
+```
+
+### CLI Options
+```bash
+# Adjust near-duplicate sensitivity (default: 4; lower = stricter, higher = catches heavier crops/edits)
+cv-data-audit ./my_dataset --hash-threshold 6
+```
+
+---
+
+## Expected Dataset Structure
+
+Works out-of-the-box with standard `split/class/image` directory layouts (`.jpg`, `.jpeg`, `.png`, `.bmp`, `.webp`, `.tiff`):
+
+```text
+my_dataset/
+├── train/
+│   ├── class_a/
+│   │   ├── img_001.jpg
+│   │   └── img_002.jpg
+│   └── class_b/
+│       └── img_003.jpg
+└── val/
+    ├── class_a/
+    └── class_b/
+```
+
+---
+
+## Roadmap
+
+- [ ] `--dedupe` flag to automatically quarantine leaked validation duplicates
+- [ ] PyTorch `Dataset` & Hugging Face `datasets` in-memory audit wrappers
+- [ ] Exportable HTML visual diff report highlighting border shortcut heatmaps
+- [ ] FAISS indexing for sub-second duplicate detection on 100k+ image datasets
+
+## Contributing
+
+Contributions, bug reports, and feature requests are welcome! Feel free to open an issue or submit a pull request.
