@@ -1,5 +1,6 @@
-﻿# cv-data-audit
+# cv-data-audit
 
+[![PyPI version](https://img.shields.io/pypi/v/cv-data-audit.svg)](https://pypi.org/project/cv-data-audit/)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/downloads/)
 [![OpenCV](https://img.shields.io/badge/OpenCV-4.8%2B-green.svg)](https://opencv.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
@@ -26,6 +27,11 @@ Models frequently hit 99% validation accuracy during training only to fail in pr
 
 ### Installation
 ```bash
+pip install cv-data-audit
+```
+
+Or install from source:
+```bash
 git clone https://github.com/VartikaRaj2512/cv-data-audit.git
 cd cv-data-audit
 pip install -e .
@@ -44,6 +50,21 @@ cv-data-audit ./my_dataset --hash-threshold 6
 
 # Automatically quarantine leaked validation/test duplicates into _quarantine/
 cv-data-audit ./my_dataset --dedupe
+```
+
+---
+
+## Python API (PyTorch & Hugging Face)
+
+Audit in-memory PyTorch `Dataset` / `torchvision.datasets.ImageFolder` objects or Hugging Face `datasets.Dataset` splits directly in Python (supporting `(image, label)` tuples or `{"image": ..., "label": ...}` dicts with PIL Images, NumPy arrays, or CHW/HWC tensors):
+
+```python
+from cv_data_audit import audit_datasets
+
+report = audit_datasets(train_ds, val_ds, hash_threshold=4, border_pct=0.05)
+print(report["cross_split_duplicates"]["count"])
+print(report["border_shortcut"])
+print(report["metadata_leaks"])
 ```
 
 ---
@@ -70,12 +91,10 @@ my_dataset/
 ## Roadmap
 
 - [x] `--dedupe` flag to automatically quarantine leaked validation duplicates
-- [ ] PyTorch `Dataset` & Hugging Face `datasets` in-memory audit wrappers
+- [x] PyTorch `Dataset` & Hugging Face `datasets` in-memory audit wrappers
 - [ ] Exportable HTML visual diff report highlighting border shortcut heatmaps
 - [ ] FAISS indexing for sub-second duplicate detection on 100k+ image datasets
 
 ## Contributing
 
 Contributions, bug reports, and feature requests are welcome! Feel free to open an issue or submit a pull request.
-
-

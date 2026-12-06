@@ -14,38 +14,67 @@ def compute_dhash(img_gray, hash_size=8):
 def hamming_distance(h1, h2):
     return bin(h1 ^ h2).count("1")
 
-def detect_cross_split_duplicates(records: List[ImageRecord], max_dist: int = 4) -> List[Dict[str, Any]]:
-    hashes = [(rec, compute_dhash(cv2.imread(str(rec.path), cv2.IMREAD_GRAYSCALE))) for rec in records if cv2.imread(str(rec.path), cv2.IMREAD_GRAYSCALE) is not None]
+def find_cross_split_duplicates(entries: List[tuple], max_dist: int = 4) -> List[Dict[str, Any]]:
+    """Find cross-split dHash duplicates from (identifier, split, gray_image) entries."""
+    hashes = [(ident, split, compute_dhash(img_gray)) for ident, split, img_gray in entries if img_gray is not None]
     leaks = []
     for i in range(len(hashes)):
-        rec_a, h_a = hashes[i]
+        id_a, split_a, h_a = hashes[i]
         for j in range(i + 1, len(hashes)):
-            rec_b, h_b = hashes[j]
-            if rec_a.split != rec_b.split:
+            id_b, split_b, h_b = hashes[j]
+            if split_a != split_b:
                 dist = hamming_distance(h_a, h_b)
                 if dist <= max_dist:
-                    leaks.append({"file_a": str(rec_a.path), "split_a": rec_a.split, "file_b": str(rec_b.path), "split_b": rec_b.split, "distance": dist})
+                    leaks.append({"file_a": str(id_a), "split_a": split_a, "file_b": str(id_b), "split_b": split_b, "distance": dist})
     return leaks
+
+def detect_cross_split_duplicates(records: List[ImageRecord], max_dist: int = 4) -> List[Dict[str, Any]]:
+    entries = [(rec.path, rec.split, cv2.imread(str(rec.path), cv2.IMREAD_GRAYSCALE)) for rec in records]
+    return find_cross_split_duplicates(entries, max_dist=max_dist)
+
+def extract_border_features(img: np.ndarray, border_pct: float = 0.05) -> List[float]:
+    """Extract 16-bin per-channel histograms from the outer border region of an image."""
+    img = cv2.resize(img, (128, 128))
+    h, w, _ = img.shape
+    bh, bw = max(1, int(h * border_pct)), max(1, int(w * border_pct))
+    border_pixels = np.vstack([
+        img[:bh, :].reshape(-1, 3),
+        img[-bh:, :].reshape(-1, 3),
+        img[bh:-bh, :bw].reshape(-1, 3),
+        img[bh:-bh, -bw:].reshape(-1, 3),
+    ])
+    return [val for c in range(3) for val in np.histogram(border_pixels[:, c], bins=16, range=(0, 256), density=True)[0]]
+
+def evaluate_border_shortcut(X_border: List[List[float]], y: List[Any]) -> Dict[str, Any]:
+    """Run cross-validated Logistic Regression on border histogram features."""
+    X_arr, y_arr = np.array(X_border), np.array(y)
+    if len(y_arr) == 0:
+        return {"status": "skipped", "reason": "Insufficient samples per class"}
+    unique_classes, counts = np.unique(y_arr, return_counts=True)
+    if len(unique_classes) < 2 or min(counts) < 5:
+        return {"status": "skipped", "reason": "Insufficient samples per class"}
+    baseline_acc = float(max(counts)) / len(y_arr)
+    border_acc = float(np.mean(cross_val_score(LogisticRegression(max_iter=500), X_arr, y_arr, cv=min(5, min(counts)))))
+    return {"status": "ok", "baseline_accuracy": round(baseline_acc * 100, 2), "border_only_accuracy": round(border_acc * 100, 2), "leak_severity": "HIGH" if (border_acc - baseline_acc) > 0.15 else "LOW"}
 
 def detect_border_shortcut(records: List[ImageRecord], border_pct: float = 0.05) -> Dict[str, Any]:
     X_border, y = [], []
     for rec in records:
         img = cv2.imread(str(rec.path))
-        if img is None: continue
-        img = cv2.resize(img, (128, 128))
-        h, w, _ = img.shape
-        bh, bw = max(1, int(h * border_pct)), max(1, int(w * border_pct))
-        border_pixels = np.vstack([img[:bh, :].reshape(-1, 3), img[-bh:, :].reshape(-1, 3), img[bh:-bh, :bw].reshape(-1, 3), img[bh:-bh, -bw:].reshape(-1, 3)])
-        hist_features = [val for c in range(3) for val in np.histogram(border_pixels[:, c], bins=16, range=(0, 256), density=True)[0]]
-        X_border.append(hist_features)
+        if img is None:
+            continue
+        X_border.append(extract_border_features(img, border_pct=border_pct))
         y.append(rec.label)
-    X_border, y = np.array(X_border), np.array(y)
-    unique_classes, counts = np.unique(y, return_counts=True)
-    if len(unique_classes) < 2 or min(counts) < 5:
-        return {"status": "skipped", "reason": "Insufficient samples per class"}
-    baseline_acc = max(counts) / len(y)
-    border_acc = float(np.mean(cross_val_score(LogisticRegression(max_iter=500), X_border, y, cv=min(5, min(counts)))))
-    return {"status": "ok", "baseline_accuracy": round(baseline_acc * 100, 2), "border_only_accuracy": round(border_acc * 100, 2), "leak_severity": "HIGH" if (border_acc - baseline_acc) > 0.15 else "LOW"}
+    return evaluate_border_shortcut(X_border, y)
+
+def evaluate_metadata_leaks(dim_by_class: Dict[Any, set], camera_by_class: Dict[Any, set]) -> List[str]:
+    """Detect disjoint image resolution or EXIF camera distributions across classes."""
+    warnings = []
+    if len(dim_by_class) >= 2 and not set.intersection(*(dim_by_class[c] for c in dim_by_class)):
+        warnings.append("Disjoint image resolutions detected: Every class has unique (W, H) dimensions!")
+    if len(camera_by_class) >= 2 and not set.intersection(*(camera_by_class[c] for c in camera_by_class)):
+        warnings.append("EXIF Camera Model leak: Different classes were shot on completely different cameras!")
+    return warnings
 
 def detect_metadata_leaks(records: List[ImageRecord]) -> List[str]:
     dim_by_class, camera_by_class = defaultdict(set), defaultdict(set)
@@ -54,11 +83,8 @@ def detect_metadata_leaks(records: List[ImageRecord]) -> List[str]:
             with Image.open(rec.path) as im:
                 dim_by_class[rec.label].add(im.size)
                 exif = im.getexif()
-                if exif and exif.get(272): camera_by_class[rec.label].add(str(exif.get(272)).strip())
-        except Exception: continue
-    warnings = []
-    if len(dim_by_class) >= 2 and not set.intersection(*(dim_by_class[c] for c in dim_by_class)):
-        warnings.append("Disjoint image resolutions detected: Every class has unique (W, H) dimensions!")
-    if len(camera_by_class) >= 2 and not set.intersection(*(camera_by_class[c] for c in camera_by_class)):
-        warnings.append("EXIF Camera Model leak: Different classes were shot on completely different cameras!")
-    return warnings
+                if exif and exif.get(272):
+                    camera_by_class[rec.label].add(str(exif.get(272)).strip())
+        except Exception:
+            continue
+    return evaluate_metadata_leaks(dim_by_class, camera_by_class)
