@@ -1,8 +1,8 @@
 ﻿# cv-data-audit
 
-[![Python 3.9+](https://shields.io)](https://python.org)
-[![OpenCV](https://shields.io)](https://opencv.org)
-[![License: MIT](https://shields.io)](https://opensource.org)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/downloads/)
+[![OpenCV](https://img.shields.io/badge/OpenCV-4.8%2B-green.svg)](https://opencv.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 **Zero-config pre-flight scanner for Computer Vision dataset leakage and "Clever Hans" shortcut learning.**
 
