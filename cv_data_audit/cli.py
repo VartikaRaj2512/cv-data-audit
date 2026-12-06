@@ -1,11 +1,14 @@
-﻿import shutil
+from collections import Counter
+import shutil
 import typer
 from pathlib import Path
+from typing import Optional
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
 from .scanner import crawl_dataset
 from .detectors import detect_cross_split_duplicates, detect_border_shortcut, detect_metadata_leaks
+from .reporter import generate_html_report
 
 app = typer.Typer(help="Pre-flight dataset leakage & shortcut hunter for Computer Vision.")
 console = Console()
@@ -15,6 +18,7 @@ def scan(
     dataset_dir: Path = typer.Argument(..., exists=True),
     hash_threshold: int = typer.Option(4, help="Max Hamming distance for near-duplicates"),
     dedupe: bool = typer.Option(False, "--dedupe", help="Move leaked val/test duplicates to _quarantine/"),
+    report: Optional[Path] = typer.Option(None, "--report", help="Export visual HTML audit report"),
 ):
     console.print(Panel.fit(f"[bold cyan]cv-data-audit[/bold cyan] scanning [yellow]{dataset_dir}[/yellow]"))
     records = crawl_dataset(dataset_dir)
@@ -45,7 +49,7 @@ def scan(
         console.print("\n[bold red]Top Cross-Split Leaks:[/bold red]")
         for item in dups[:5]:
             sa, fa, sb, fb, dist = item["split_a"], item["file_a"], item["split_b"], item["file_b"], item["distance"]
-            console.print(f"  - [{sa}] {fa} <--> [{sb}] {fb} (dist={dist})")
+            console.print(f"  - \\[{sa}] {fa} <--> \\[{sb}] {fb} (dist={dist})")
         if dedupe:
             q_dir = dataset_dir / "_quarantine"
             q_dir.mkdir(exist_ok=True)
@@ -56,6 +60,27 @@ def scan(
                     shutil.move(str(target), str(q_dir / target.name))
                     moved += 1
             console.print(f"\n[bold yellow]Quarantined {moved} leaked duplicate(s) to {q_dir}[/bold yellow]")
+    if report is not None:
+        report_data = {
+            "total_images": len(records),
+            "splits": dict(Counter(r.split for r in records)),
+            "classes": sorted(classes),
+            "border_pct": 0.05,
+            "sample_image_path": str(records[0].path),
+            "cross_split_duplicates": {
+                "count": len(dups),
+                "risk_level": "HIGH" if dups else "PASS",
+                "pairs": dups,
+            },
+            "border_shortcut": border_res,
+            "metadata_leaks": {
+                "count": len(meta_warnings),
+                "risk_level": "HIGH" if meta_warnings else "PASS",
+                "warnings": meta_warnings,
+            },
+        }
+        generate_html_report(report_data, report)
+        console.print(f"\n[bold green]Visual HTML report saved to {report}[/bold green]")
 
 if __name__ == "__main__":
     app()

@@ -4,6 +4,7 @@ from typer.testing import CliRunner
 
 from cv_data_audit import audit_datasets
 from cv_data_audit.cli import app
+from cv_data_audit.detectors import find_cross_split_duplicates
 from cv_data_audit.scanner import crawl_dataset
 
 
@@ -121,3 +122,57 @@ def test_audit_datasets_hf_dict_pil_resolution_leak():
     assert report["cross_split_duplicates"]["count"] == 0
     assert report["metadata_leaks"]["risk_level"] == "HIGH"
     assert any("Disjoint image resolutions detected" in w for w in report["metadata_leaks"]["warnings"])
+
+
+def test_vectorized_duplicate_matching_and_html_report(tmp_path):
+    rng = np.random.default_rng(2026)
+
+    # Verify vectorized find_cross_split_duplicates across exact, near, and intra-split matches
+    base = _make_textured_image(rng, size=(64, 64))
+    gray_a = base[:, :, 0]
+    gray_other = _make_textured_image(rng, size=(64, 64))[:, :, 0]
+
+    entries = [
+        ("train_0", "train", gray_a),
+        ("train_same", "train", gray_a),  # same split -> must NOT be flagged
+        ("val_dup", "val", gray_a),       # cross split exact match -> MUST be flagged
+        ("val_other", "val", gray_other),
+    ]
+    dups = find_cross_split_duplicates(entries, max_dist=4)
+    assert len(dups) == 2
+    assert all(d["split_a"] == "train" and d["split_b"] == "val" and d["distance"] == 0 for d in dups)
+
+    # Verify CLI --report generates a self-contained HTML report with base64 images
+    for split in ("train", "val"):
+        for cls in ("pos", "neg"):
+            (tmp_path / split / cls).mkdir(parents=True)
+
+    Image.fromarray(base).save(tmp_path / "train" / "pos" / "a.png")
+    Image.fromarray(base).save(tmp_path / "val" / "pos" / "b.png")
+    for i in range(5):
+        Image.fromarray(_make_textured_image(rng, size=(64, 64))).save(
+            tmp_path / "train" / "neg" / f"neg_{i}.png"
+        )
+        Image.fromarray(_make_textured_image(rng, size=(64, 64))).save(
+            tmp_path / "train" / "pos" / f"pos_{i}.png"
+        )
+
+    report_file = tmp_path / "reports" / "audit.html"
+    runner = CliRunner()
+    result = runner.invoke(app, [str(tmp_path), "--report", str(report_file)])
+    assert result.exit_code == 0, result.output
+    assert report_file.exists()
+
+    html_text = report_file.read_text(encoding="utf-8")
+    assert "cv-data-audit" in html_text
+    assert "data:image/png;base64," in html_text
+    assert "Outer 5% Border Shortcut Probe Mask" in html_text
+    assert "Cross-Split Near-Duplicate Pairs" in html_text
+
+    # Also verify audit_datasets report_path output
+    api_report_file = tmp_path / "api_audit.html"
+    api_ds_train = [(base, 0), (_make_textured_image(rng, size=(64, 64)), 1)]
+    api_ds_val = [(base, 0), (_make_textured_image(rng, size=(64, 64)), 1)]
+    audit_datasets(api_ds_train, api_ds_val, report_path=api_report_file)
+    assert api_report_file.exists()
+    assert "data:image/png;base64," in api_report_file.read_text(encoding="utf-8")

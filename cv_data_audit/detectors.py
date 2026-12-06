@@ -6,6 +6,8 @@ from sklearn.model_selection import cross_val_score
 from typing import List, Dict, Any
 from .scanner import ImageRecord
 
+_POPCOUNT_LUT = np.array([bin(i).count("1") for i in range(256)], dtype=np.uint8)
+
 def compute_dhash(img_gray, hash_size=8):
     resized = cv2.resize(img_gray, (hash_size + 1, hash_size), interpolation=cv2.INTER_AREA)
     diff = resized[:, 1:] > resized[:, :-1]
@@ -15,17 +17,40 @@ def hamming_distance(h1, h2):
     return bin(h1 ^ h2).count("1")
 
 def find_cross_split_duplicates(entries: List[tuple], max_dist: int = 4) -> List[Dict[str, Any]]:
-    """Find cross-split dHash duplicates from (identifier, split, gray_image) entries."""
-    hashes = [(ident, split, compute_dhash(img_gray)) for ident, split, img_gray in entries if img_gray is not None]
+    """Find cross-split dHash duplicates using vectorized NumPy XOR + popcount."""
+    valid = [(ident, split, compute_dhash(img_gray)) for ident, split, img_gray in entries if img_gray is not None]
+    n = len(valid)
+    if n < 2:
+        return []
+
+    idents = [item[0] for item in valid]
+    splits = np.array([item[1] for item in valid])
+    hash_arr = np.array([item[2] for item in valid], dtype=np.uint64)
+
     leaks = []
-    for i in range(len(hashes)):
-        id_a, split_a, h_a = hashes[i]
-        for j in range(i + 1, len(hashes)):
-            id_b, split_b, h_b = hashes[j]
-            if split_a != split_b:
-                dist = hamming_distance(h_a, h_b)
-                if dist <= max_dist:
-                    leaks.append({"file_a": str(id_a), "split_a": split_a, "file_b": str(id_b), "split_b": split_b, "distance": dist})
+    chunk_size = 256
+    for start in range(0, n, chunk_size):
+        end = min(start + chunk_size, n)
+        c_len = end - start
+        m_len = n - start
+        xor = np.bitwise_xor(hash_arr[start:end, None], hash_arr[None, start:n])
+        dists = _POPCOUNT_LUT[xor.view(np.uint8)].reshape(c_len, m_len, 8).sum(axis=2, dtype=np.uint8)
+
+        row_idx = np.arange(start, end)[:, None]
+        col_idx = np.arange(start, n)[None, :]
+        mask = (col_idx > row_idx) & (splits[start:end, None] != splits[None, start:n]) & (dists <= max_dist)
+
+        ri, rj = np.nonzero(mask)
+        for a_rel, b_rel in zip(ri.tolist(), rj.tolist()):
+            i = start + a_rel
+            j = start + b_rel
+            leaks.append({
+                "file_a": str(idents[i]),
+                "split_a": str(splits[i]),
+                "file_b": str(idents[j]),
+                "split_b": str(splits[j]),
+                "distance": int(dists[a_rel, b_rel]),
+            })
     return leaks
 
 def detect_cross_split_duplicates(records: List[ImageRecord], max_dist: int = 4) -> List[Dict[str, Any]]:

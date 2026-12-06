@@ -1,4 +1,5 @@
 from collections import defaultdict
+from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import cv2
@@ -14,6 +15,7 @@ from .detectors import (
     extract_border_features,
     find_cross_split_duplicates,
 )
+from .reporter import generate_html_report
 
 console = Console()
 
@@ -112,6 +114,7 @@ def audit_datasets(
     val_ds: Any,
     hash_threshold: int = 4,
     border_pct: float = 0.05,
+    report_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Audit in-memory train/val datasets (PyTorch, ImageFolder, or Hugging Face) for leakage and shortcuts."""
     split_inputs = [(name, ds) for name, ds in (("train", train_ds), ("val", val_ds)) if ds is not None]
@@ -187,7 +190,7 @@ def audit_datasets(
                 f"  - \\[{item['split_a']}] {item['file_a']} <--> \\[{item['split_b']}] {item['file_b']} (dist={item['distance']})"
             )
 
-    return {
+    report = {
         "total_images": total_images,
         "splits": split_counts,
         "classes": sorted(classes),
@@ -203,3 +206,7 @@ def audit_datasets(
             "warnings": meta_warnings,
         },
     }
+    if report_path is not None:
+        generate_html_report({**report, "border_pct": border_pct}, Path(report_path))
+        console.print(f"\n[bold green]Visual HTML report saved to {report_path}[/bold green]")
+    return report
