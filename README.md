@@ -1,5 +1,6 @@
 # cv-data-audit
 
+[![CI](https://github.com/VartikaRaj2512/cv-data-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/VartikaRaj2512/cv-data-audit/actions/workflows/ci.yml)
 [![PyPI version](https://img.shields.io/pypi/v/cv-data-audit.svg)](https://pypi.org/project/cv-data-audit/)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/downloads/)
 [![OpenCV](https://img.shields.io/badge/OpenCV-4.8%2B-green.svg)](https://opencv.org/)
